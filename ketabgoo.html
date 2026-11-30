@@ -69,7 +69,7 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
 <main>
 <header>
   <h1>کتاب<span>‌گو</span></h1>
-  <p>متن فارسی را بدون اعراب‌گذاری، با صدای روان زن یا مرد بشنوید و MP3 بگیرید.</p>
+  <p>متن فارسی، سوئدی یا انگلیسی را با صدای روان زن یا مرد بشنوید و MP3 بگیرید؛ برای فارسی اعراب‌گذاری لازم نیست.</p>
 </header>
 
 <section class="card">
@@ -80,9 +80,11 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
     <button id="clear">پاک‌کردن متن</button>
     <span id="fstat" class="hint" style="margin:0"></span>
   </div>
+  <label>زبان متن</label>
+  <div class="seg" id="lang" style="margin-bottom:10px"><button data-v="fa">فارسی</button><button data-v="sv">سوئدی</button><button data-v="en">انگلیسی (آمریکایی)</button></div>
   <textarea id="text" placeholder="متن را اینجا بچسبانید یا یک فایل باز کنید. لازم نیست روی واژه‌ها اعراب بگذارید."></textarea>
   <div class="stats" id="stats"></div>
-  <p class="hint">اگر جایی واژه‌ای اشتباه خوانده شد، فقط همان یک واژه را اعراب بگذارید (مثلاً «مُلک» یا «مِلک»).</p>
+  <p class="hint" id="erabhint">اگر جایی واژه‌ای اشتباه خوانده شد، فقط همان یک واژه را اعراب بگذارید (مثلاً «مُلک» یا «مِلک»).</p>
 </section>
 
 <section class="card">
@@ -124,7 +126,7 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
   </div>
 
   <div id="brw" class="hide">
-    <label for="bvoice">صدای فارسیِ نصب‌شده</label><select id="bvoice"></select>
+    <label for="bvoice" id="bvlabel">صدای فارسیِ نصب‌شده</label><select id="bvoice"></select>
     <p class="hint" id="bhint"></p>
   </div>
 </section>
@@ -575,7 +577,7 @@ async function readFile(f){
       t=(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value;
     }else if(name.endsWith('.doc')){st.textContent='';toast('فایل قدیمی ‎.doc‎ پشتیبانی نمی‌شود؛ آن را در Word با قالب ‎.docx‎ ذخیره کنید.');return}
     else t=await f.text();
-    $('#text').value=normalize(t);
+    $('#text').value=normalize(t);autoLang();
     if(!$('#title').value)$('#title').value=f.name.replace(/\.[^.]+$/,'');
     st.textContent='«'+f.name+'» خوانده شد. پیش از ساخت صدا، نگاهی به متن بیندازید.';
     onText();
@@ -587,13 +589,50 @@ const VOICES={
   f:[['Sulafat','گرم'],['Achernar','نرم'],['Vindemiatrix','ملایم'],['Despina','روان'],['Kore','محکم'],['Aoede','سبک'],['Gacrux','پخته'],['Leda','جوان']],
   m:[['Charon','گویندهٔ آگاه'],['Algieba','روان'],['Iapetus','شفاف'],['Schedar','یکنواخت'],['Sadaltager','دانا'],['Achird','صمیمی'],['Orus','محکم'],['Enceladus','آرام']]
 };
-const STYLES={
+const STYLESBY={
+ fa:{
   book:'Warm, calm audiobook narration in natural, fluent Iranian Persian with a standard Tehran accent. Steady pace, clear pauses at punctuation.',
   story:'Expressive storytelling in fluent Iranian Persian with a standard Tehran accent; lively but natural, with real feeling in dialogue.',
   formal:'Formal, measured, clearly articulated delivery in standard Iranian Persian, like a radio announcer.',
-  poem:'Slow, poetic recitation in Iranian Persian with gentle rhythm and a pause at the end of each line.',
-  none:''
+  poem:'Slow, poetic recitation in Iranian Persian with gentle rhythm and a pause at the end of each line.'},
+ sv:{
+  book:'Warm, calm audiobook narration in natural, fluent Swedish (rikssvenska) with a neutral standard Central Swedish accent as spoken in Stockholm, like a mature native Swedish narrator. Correct Swedish pitch accent and vowel lengths. Steady pace, clear pauses at punctuation.',
+  story:'Expressive storytelling in fluent native Swedish (rikssvenska) with a neutral Stockholm accent; lively but natural, with real feeling in dialogue and correct Swedish pitch accent.',
+  formal:'Formal, measured, clearly articulated delivery in standard Swedish (rikssvenska), like a Sveriges Radio news announcer.',
+  poem:'Slow, poetic recitation in native standard Swedish with gentle rhythm and a pause at the end of each line.'},
+ en:{
+  book:'Warm, calm audiobook narration in natural, fluent American English with a General American accent. Steady pace, clear pauses at punctuation.',
+  story:'Expressive storytelling in fluent American English with a General American accent; lively but natural, with real feeling in dialogue.',
+  formal:'Formal, measured, clearly articulated delivery in General American English, like a news anchor.',
+  poem:'Slow, poetic recitation in American English with gentle rhythm and a pause at the end of each line.'}
 };
+let LANG=LS.get('lang','fa');if(!STYLESBY[LANG])LANG='fa';
+const STYLES=new Proxy({},{get:(o,k)=>k==='none'?'':(STYLESBY[LANG][k]||'')});
+const LANGINFO={
+ fa:{name:'فارسی',dir:'rtl',re:/^fa/i,cps:11,ph:'متن را اینجا بچسبانید یا یک فایل باز کنید. لازم نیست روی واژه‌ها اعراب بگذارید.',
+     sample:'سلام. این نمونه‌ای از صدای من است. با همین صدا و همین لحن، کتاب شما را از آغاز تا پایان می‌خوانم.',
+     nobrw:'این مرورگر صدای فارسی ندارد. در Microsoft Edge روی کامپیوتر، دو صدای فارسی رایگان هست: Dilara (زن) و Farid (مرد). در غیر این صورت از Gemini استفاده کنید.'},
+ sv:{name:'سوئدی',dir:'ltr',re:/^sv/i,cps:14,ph:'Klistra in svensk text här eller öppna en fil.',
+     sample:'Hej! Det här är ett exempel på min röst. Med samma röst och samma ton läser jag hela din bok från början till slut.',
+     nobrw:'این مرورگر صدای سوئدی ندارد. در تنظیمات گوشی یا کامپیوتر، زبان سوئدی را به «متن به گفتار» بیفزایید، یا از Gemini استفاده کنید.'},
+ en:{name:'انگلیسی',dir:'ltr',re:/^en-US/i,re2:/^en/i,cps:14,ph:'Paste English text here or open a file.',
+     sample:'Hello! This is a sample of my voice. With this same voice and tone, I will read your entire book from beginning to end.',
+     nobrw:'این مرورگر صدای انگلیسی ندارد؛ از Gemini استفاده کنید.'}
+};
+function guessLang(t){
+  t=t.slice(0,4000);const fa=(t.match(/[؀-ۿ]/g)||[]).length,la=(t.match(/[A-Za-zÅÄÖåäö]/g)||[]).length;
+  if(fa+la<20)return null; if(fa>la)return 'fa';
+  const w=' '+t.toLowerCase().replace(/[^a-zåäö]+/g,' ')+' ';
+  const sv=(w.match(/ (och|att|det|är|som|inte|jag|för|med|på|av|en|ett|har|kan)(?= )/g)||[]).length+3*(t.match(/[åäöÅÄÖ]/g)||[]).length;
+  const en=(w.match(/ (the|and|to|of|is|that|it|was|for|with|you|this|have|are|not)(?= )/g)||[]).length;
+  return sv>en?'sv':'en';
+}
+function applyLang(){
+  const L=LANGINFO[LANG];const t=$('#text');t.dir=L.dir;t.placeholder=L.ph;t.lang=LANG;
+  $('#erabhint').classList.toggle('hide',LANG!=='fa');$('#bvlabel').textContent='صدای '+L.name+'ِ نصب‌شده';
+  if(window.speechSynthesis)loadBrowserVoices();onText();
+}
+
 const cfg=()=>({key:$('#key').value.trim(),model:$('#model').value,voice:$('#voice').value,
   style:$('#style').value==='custom'?$('#custom').value.trim():STYLES[$('#style').value]});
 const schemaOf={};
@@ -773,15 +812,15 @@ function togglePlay(){
 let spTok=0,speaking=false,bvoices=[];
 function loadBrowserVoices(){
   if(!window.speechSynthesis){$('#bhint').textContent='این مرورگر پخش صدای داخلی ندارد.';return}
-  bvoices=speechSynthesis.getVoices().filter(v=>/^fa/i.test(v.lang));
+  {const L=LANGINFO[LANG];bvoices=speechSynthesis.getVoices().filter(v=>L.re.test(v.lang));if(!bvoices.length&&L.re2)bvoices=speechSynthesis.getVoices().filter(v=>L.re2.test(v.lang));}
   const sel=$('#bvoice');sel.textContent='';
   bvoices.forEach((v,i)=>{const o=document.createElement('option');o.value=i;o.textContent=v.name;sel.appendChild(o)});
   $('#bhint').textContent=bvoices.length?'صدای مرورگر رایگان است ولی فایل MP3 نمی‌دهد و کیفیتش به مرورگر بستگی دارد.':
-    'این مرورگر صدای فارسی ندارد. در Microsoft Edge روی کامپیوتر، دو صدای فارسی رایگان هست: Dilara (زن) و Farid (مرد). در غیر این صورت از Gemini استفاده کنید.';
+    LANGINFO[LANG].nobrw;
 }
 function speakChunk(i){
   if(i<0||i>=chunks.length)return;
-  const v=bvoices[+$('#bvoice').value];if(!v){toast('صدای فارسی در این مرورگر پیدا نشد.');return}
+  const v=bvoices[+$('#bvoice').value];if(!v){toast('صدای '+LANGINFO[LANG].name+' در این مرورگر پیدا نشد.');return}
   cur=i;mark();const tok=++spTok;speechSynthesis.cancel();speaking=true;setPP(true);
   const ss=splitSentences(chunks[i].text.replace(/\n/g,' '),220);let k=0;
   const nxt=()=>{if(tok!==spTok)return;
@@ -807,23 +846,25 @@ function fillVoices(g){const sel=$('#voice');sel.textContent='';
   const sv=LS.get('voice.'+g);if(sv&&VOICES[g].some(x=>x[0]===sv))sel.value=sv;LS.set('gender',g)}
 function onText(){
   const t=$('#text').value;const n=t.replace(/\s/g,'').length;
-  $('#stats').textContent=n?fa(n)+' نویسه — حدود '+fa(Math.max(1,Math.round(n/11/60)))+' دقیقه صدا — '+fa(t.length<300000?chunkText(normalize(t),MAX).length:Math.ceil(t.length/MAX*1.15))+' بخش':'';
+  $('#stats').textContent=n?fa(n)+' نویسه — حدود '+fa(Math.max(1,Math.round(n/LANGINFO[LANG].cps/60)))+' دقیقه صدا — '+fa(t.length<300000?chunkText(normalize(t),MAX).length:Math.ceil(t.length/MAX*1.15))+' بخش':'';
   if(t.length<400000)LS.set('text',t);
 }
 let sampleUrl;
 async function sample(){
   const c=cfg();if(!c.key){$('#adv').open=true;$('#key').focus();toast('برای شنیدن نمونه، اول کلید Gemini API را وارد کنید.');return}
   const b=$('#sample');b.disabled=true;b.textContent='در حال ساخت نمونه…';
-  try{const a=await getAudio(c,'سلام. این نمونه‌ای از صدای من است. با همین صدا و همین لحن، کتاب شما را از آغاز تا پایان می‌خوانم.');
+  try{const a=await getAudio(c,LANGINFO[LANG].sample);
     stopPlay();if(sampleUrl)URL.revokeObjectURL(sampleUrl);sampleUrl=URL.createObjectURL(a.blob);cur=-1;mark();audio.src=sampleUrl;audio.playbackRate=rate;await audio.play()}
   catch(e){toast(e.message,8000)}
   b.disabled=false;b.textContent='🔊 شنیدن نمونهٔ این صدا';
 }
+function autoLang(){const g=guessLang($('#text').value);if(g&&g!==LANG){const b=$('#lang').querySelector('[data-v="'+g+'"]');if(b){b.click();toast('زبان متن «'+LANGINFO[g].name+'» تشخیص داده شد. اگر درست نیست، زبان را خودتان انتخاب کنید.',6000)}}}
 function init(){
   $('#text').value=LS.get('text','');onText();
   $('#key').value=LS.get('key','');$('#model').value=LS.get('model','gemini-3.8-flash-tts');if(!$('#model').value)$('#model').selectedIndex=0;
   $('#style').value=LS.get('style','book');$('#custom').value=LS.get('custom','');$('#custom').classList.toggle('hide',$('#style').value!=='custom');
   $('#conc').value=LS.get('conc','1');$('#rate').value=String(rate);if(!$('#rate').value){$('#rate').value='1';rate=1}
+  seg('#lang',LANG,v=>{if(v!==LANG&&chunks.length){stopAll();chunks=[];renderList()}LANG=v;LS.set('lang',v);applyLang()});
   seg('#gender',LS.get('gender','f'),fillVoices);
   seg('#engine',engine,v=>{if(v!==engine){stopAll();chunks=[];renderList()}engine=v;LS.set('engine',v);
     $('#gem').classList.toggle('hide',v!=='gemini');$('#brw').classList.toggle('hide',v!=='browser');
@@ -831,6 +872,7 @@ function init(){
     $('#go').textContent=v==='browser'?'▶ پخش':'▶ ساخت صدا';if(v==='browser')loadBrowserVoices();progress()});
   if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{if(engine==='browser')loadBrowserVoices()};
   $('#text').oninput=onText;
+  $('#text').addEventListener('paste',()=>setTimeout(autoLang,0));
   $('#pick').onclick=()=>$('#file').click();
   $('#file').onchange=e=>{const f=e.target.files[0];if(f)readFile(f);e.target.value=''};
   $('#clear').onclick=()=>{$('#text').value='';$('#fstat').textContent='';onText()};
