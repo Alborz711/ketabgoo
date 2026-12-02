@@ -99,9 +99,9 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
     <div class="seg" id="mode" style="margin-bottom:12px"><button data-v="solo">یک گوینده</button><button data-v="duo">گفت‌وگوی دونفره</button></div>
     <div id="duo" class="hide">
       <div class="grid">
-        <div><label for="nameA">نام گویندهٔ اول</label><input type="text" id="nameA" placeholder="مثلاً: مجری"></div>
+        <div><label for="nameA">نام گویندهٔ اول (همان نامی که در متن آمده)</label><input type="text" id="nameA" placeholder="مثلاً مجری"></div>
         <div><label for="voiceA">صدای گویندهٔ اول</label><select id="voiceA"></select></div>
-        <div><label for="nameB">نام گویندهٔ دوم</label><input type="text" id="nameB" placeholder="مثلاً: کارشناس"></div>
+        <div><label for="nameB">نام گویندهٔ دوم (همان نامی که در متن آمده)</label><input type="text" id="nameB" placeholder="مثلاً کارشناس"></div>
         <div><label for="voiceB">صدای گویندهٔ دوم</label><select id="voiceB"></select></div>
       </div>
       <p class="hint" id="duohint"></p>
@@ -520,7 +520,12 @@ const DUO_SAMPLE={fa:['سلام. به پادکست انجمن خوش آمدید.
  sv:['Hej och välkommen till föreningens podcast.','Tack för att jag fick komma, det är roligt att vara här.'],
  en:['Hello and welcome to the podcast.','Thanks for having me, it is great to be here.']};
 const nm=s=>s.replace(/[\u200c\s]+/g,' ').trim();
-function duoNames(){return [nm($('#nameA').value)||'گوینده ۱',nm($('#nameB').value)||'گوینده ۲']}
+function duoNames(){const c=v=>nm(v.replace(/[:：]+/g,''));return [c($('#nameA').value)||'گوینده ۱',c($('#nameB').value)||'گوینده ۲']}
+/* اگر نام‌های بخش «گوینده» با متن نخواند ولی متن دقیقاً دو نام دارد، همان‌ها را خودکار برمی‌دارد. */
+function autoDuoNames(text){
+  const found=[];for(const l of text.split(/\n+/)){const m=l.trim().match(/^([^:：\n]{1,30})\s*[:：]/);if(m){const n=nm(m[1]);if(!found.includes(n))found.push(n);if(found.length>2)return false}}
+  if(found.length!==2)return false;const cur=duoNames();if(found.includes(cur[0])&&found.includes(cur[1]))return false;
+  $('#nameA').value=found[0];$('#nameB').value=found[1];LS.set('nameA',found[0]);LS.set('nameB',found[1]);return found}
 /* متن را به نوبت‌ها تقسیم می‌کند؛ هر خط «نام: سخن». خط بی‌نام دنبالهٔ گویندهٔ قبلی است. */
 function parseDuo(text){
   const [A,B]=duoNames();const turns=[];const unknown=new Set();let last=-1;
@@ -797,7 +802,7 @@ async function worker(id,c){
 async function start(){
   const sig=chunks.map(c=>c.text).join('\n');
   const fresh=makeChunks(normalize($('#text').value));
-  if(MODE==='duo'&&engine==='gemini'){const u=parseDuo(normalize($('#text').value)).unknown;if(u.length){toast('در حالت گفت‌وگو هر خط باید با نام یکی از دو گوینده و دونقطه شروع شود. این نام‌ها شناخته نشد: '+u.slice(0,4).join('، ')+'. نام‌ها را در بخش «گوینده» با متن یکی کنید.',10000);return}}
+  if(MODE==='duo'&&engine==='gemini'){const an=autoDuoNames(normalize($('#text').value));if(an){toast('نام گوینده‌ها از روی متن گذاشته شد: «'+an[0]+'» و «'+an[1]+'». صدای هر کدام را در بخش «گوینده» ببینید.',7000);$('#duohint')&&$('#nameA').dispatchEvent(new Event('input'))}const u=parseDuo(normalize($('#text').value)).unknown;if(u.length){toast('در حالت گفت‌وگو هر خط باید با نام یکی از دو گوینده و دونقطه شروع شود. این نام‌ها شناخته نشد: '+u.slice(0,4).join('، ')+'. نام‌ها را در بخش «گوینده» با متن یکی کنید.',10000);return}}
   if(!fresh.length){toast('اول متنی وارد کنید.');return}
   if(engine==='browser'){stopAll();buildChunks();speakChunk(0);return}
   const c=cfg();
