@@ -95,7 +95,18 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
   </div>
 
   <div id="gem">
-    <div class="grid">
+    <label>نوع خواندن</label>
+    <div class="seg" id="mode" style="margin-bottom:12px"><button data-v="solo">یک گوینده</button><button data-v="duo">گفت‌وگوی دونفره</button></div>
+    <div id="duo" class="hide">
+      <div class="grid">
+        <div><label for="nameA">نام گویندهٔ اول</label><input type="text" id="nameA" placeholder="مثلاً: مجری"></div>
+        <div><label for="voiceA">صدای گویندهٔ اول</label><select id="voiceA"></select></div>
+        <div><label for="nameB">نام گویندهٔ دوم</label><input type="text" id="nameB" placeholder="مثلاً: کارشناس"></div>
+        <div><label for="voiceB">صدای گویندهٔ دوم</label><select id="voiceB"></select></div>
+      </div>
+      <p class="hint" id="duohint"></p>
+    </div>
+    <div class="grid" id="solo">
       <div><label>جنسیت گوینده</label>
         <div class="seg" id="gender"><button data-v="f">زن</button><button data-v="m">مرد</button></div></div>
       <div><label for="voice">صدا</label><select id="voice"></select></div>
@@ -500,6 +511,42 @@ function splitSentences(p,max){
   }
   return out;
 }
+/* ---------- گفت‌وگوی دونفره ---------- */
+let MODE=LS.get('mode','solo');
+const DUO_STYLE={fa:'Natural, relaxed two-person podcast conversation in fluent Iranian Persian with a standard Tehran accent.',
+ sv:'Natural, relaxed two-person podcast conversation in fluent standard Swedish (rikssvenska).',
+ en:'Natural, relaxed two-person podcast conversation in fluent American English.'};
+const DUO_SAMPLE={fa:['سلام. به پادکست انجمن خوش آمدید.','سلام. ممنون که دعوتم کردید؛ خوشحالم که این‌جا هستم.'],
+ sv:['Hej och välkommen till föreningens podcast.','Tack för att jag fick komma, det är roligt att vara här.'],
+ en:['Hello and welcome to the podcast.','Thanks for having me, it is great to be here.']};
+const nm=s=>s.replace(/[\u200c\s]+/g,' ').trim();
+function duoNames(){return [nm($('#nameA').value)||'گوینده ۱',nm($('#nameB').value)||'گوینده ۲']}
+/* متن را به نوبت‌ها تقسیم می‌کند؛ هر خط «نام: سخن». خط بی‌نام دنبالهٔ گویندهٔ قبلی است. */
+function parseDuo(text){
+  const [A,B]=duoNames();const turns=[];const unknown=new Set();let last=-1;
+  for(const raw of text.split(/\n+/)){
+    const l=raw.trim();if(!l)continue;
+    const m=l.match(/^([^:：\n]{1,30})\s*[:：]\s*(.*)$/);
+    let who=-1,t=l;
+    if(m){const n=nm(m[1]);if(n===A)who=0;else if(n===B)who=1;else unknown.add(n);if(who>=0)t=m[2]}
+    if(who<0)who=last;
+    if(who<0){unknown.add('(بی‌نام)');continue}
+    if(t)turns.push({sp:who,t});last=who;
+  }
+  return{turns,unknown:[...unknown]};
+}
+function duoChunks(text,max){
+  const [A,B]=duoNames();const {turns}=parseDuo(text);const out=[];let cur=[],len=0;
+  const flush=()=>{if(cur.length)out.push(cur.join('\n'));cur=[];len=0};
+  for(const x of turns){
+    for(const piece of (x.t.length>max?splitSentences(x.t,max):[x.t])){
+      const line=(x.sp?B:A)+': '+piece.trim();
+      if(len+line.length>max)flush();cur.push(line);len+=line.length;
+    }
+  }
+  flush();return out;
+}
+function makeChunks(t){return MODE==='duo'&&engine==='gemini'?duoChunks(t,MAX):chunkText(t,MAX)}
 function chunkText(text,max){
   const chunks=[];let cur='';
   const flush=()=>{if(cur.trim())chunks.push(cur.trim());cur=''};
@@ -633,10 +680,20 @@ function applyLang(){
   if(window.speechSynthesis)loadBrowserVoices();onText();
 }
 
-const cfg=()=>({key:$('#key').value.trim(),model:$('#model').value,voice:$('#voice').value,
+const cfg=()=>MODE==='duo'?{key:$('#key').value.trim(),model:$('#model').value,duo:true,names:duoNames(),voices:[$('#voiceA').value,$('#voiceB').value],style:DUO_STYLE[LANG]}:
+ ({key:$('#key').value.trim(),model:$('#model').value,voice:$('#voice').value,
   style:$('#style').value==='custom'?$('#custom').value.trim():STYLES[$('#style').value]});
 const schemaOf={};
 function reqBody(schema,c,text){
+  if(c.duo){
+    const ids=['Speaker1','Speaker2'];const turns=[];const [A,B]=c.names;
+    for(const l of text.split('\n')){const i=l.indexOf(': ');if(i<0)continue;const n=l.slice(0,i),sp=n===B?1:0,t=l.slice(i+2);const L=turns[turns.length-1];if(L&&L.sp===sp)L.t+=' '+t;else turns.push({sp,t})}
+    const msv={speakerVoiceConfigs:ids.map((id,k)=>({speaker:id,voiceConfig:{prebuiltVoiceConfig:{voiceName:c.voices[k]}}}))};
+    if(schema==='new')return{contents:[{role:'user',parts:turns.map(x=>{const md={speaker:ids[x.sp]};if(c.style)md.style=c.style;return{text:x.t,speech_metadata:md}})}],
+      generationConfig:{responseModalities:['AUDIO'],speechConfig:{multiSpeakerVoiceConfig:msv}}};
+    return{contents:[{role:'user',parts:[{text:(c.style?c.style+'\n':'')+'Read this conversation between Speaker1 and Speaker2 exactly as written:\n'+turns.map(x=>ids[x.sp]+': '+x.t).join('\n')}]}],
+      generationConfig:{responseModalities:['AUDIO'],speechConfig:{multiSpeakerVoiceConfig:msv}}};
+  }
   if(schema==='new'){
     const part={text};if(c.style)part.speech_metadata={style:c.style};
     return{contents:[{role:'user',parts:[part]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{voice:c.voice}}}};
@@ -704,7 +761,7 @@ async function cachePut(k,v){const d=await db();if(!d)return;try{d.transaction('
 async function cacheClear(){const d=await db();if(d)try{d.transaction('a','readwrite').objectStore('a').clear()}catch(e){}}
 
 async function getAudio(c,text,signal){
-  const k=hash([c.model,c.voice,c.style,text].join('\u0001'));
+  const k=hash([c.model,c.duo?c.voices.join('|')+'|'+c.names.join('|'):c.voice,c.style,text].join('\u0001'));
   const hit=await cacheGet(k);if(hit&&hit.blob)return hit;
   const {pcm,rate}=decodeAudio(await callGemini(c,text,signal));
   if(pcm.length<rate/4)throw new Error('صدای برگشتی خالی بود');
@@ -717,7 +774,7 @@ let chunks=[],runId=0,running=false,abortCtl=null,cur=-1,waiting=-1,engine=LS.ge
 function setRunning(v){running=v;$('#go').disabled=v;$('#stop').disabled=!v&&engine==='gemini';$('#go').textContent=v?'در حال ساخت…':(chunks.some(c=>c.status==='ready')&&chunks.some(c=>c.status!=='ready')?'▶ ادامهٔ ساخت':'▶ ساخت صدا')}
 function buildChunks(){
   for(const c of chunks)if(c.url)URL.revokeObjectURL(c.url);
-  chunks=chunkText(normalize($('#text').value),MAX).map(text=>({text,status:'idle'}));
+  chunks=makeChunks(normalize($('#text').value)).map(text=>({text,status:'idle'}));
   cur=-1;waiting=-1;renderList();progress();
 }
 function nextIdle(){const s=Math.max(waiting,cur,0);for(let i=s;i<chunks.length;i++)if(chunks[i].status==='idle')return i;for(let i=0;i<s;i++)if(chunks[i].status==='idle')return i;return -1}
@@ -739,7 +796,8 @@ async function worker(id,c){
 }
 async function start(){
   const sig=chunks.map(c=>c.text).join('\n');
-  const fresh=chunkText(normalize($('#text').value),MAX);
+  const fresh=makeChunks(normalize($('#text').value));
+  if(MODE==='duo'&&engine==='gemini'){const u=parseDuo(normalize($('#text').value)).unknown;if(u.length){toast('در حالت گفت‌وگو هر خط باید با نام یکی از دو گوینده و دونقطه شروع شود. این نام‌ها شناخته نشد: '+u.slice(0,4).join('، ')+'. نام‌ها را در بخش «گوینده» با متن یکی کنید.',10000);return}}
   if(!fresh.length){toast('اول متنی وارد کنید.');return}
   if(engine==='browser'){stopAll();buildChunks();speakChunk(0);return}
   const c=cfg();
@@ -846,14 +904,14 @@ function fillVoices(g){const sel=$('#voice');sel.textContent='';
   const sv=LS.get('voice.'+g);if(sv&&VOICES[g].some(x=>x[0]===sv))sel.value=sv;LS.set('gender',g)}
 function onText(){
   const t=$('#text').value;const n=t.replace(/\s/g,'').length;
-  $('#stats').textContent=n?fa(n)+' نویسه — حدود '+fa(Math.max(1,Math.round(n/LANGINFO[LANG].cps/60)))+' دقیقه صدا — '+fa(t.length<300000?chunkText(normalize(t),MAX).length:Math.ceil(t.length/MAX*1.15))+' بخش':'';
+  $('#stats').textContent=n?fa(n)+' نویسه — حدود '+fa(Math.max(1,Math.round(n/LANGINFO[LANG].cps/60)))+' دقیقه صدا — '+fa(t.length<300000?makeChunks(normalize(t)).length:Math.ceil(t.length/MAX*1.15))+' بخش':'';
   if(t.length<400000)LS.set('text',t);
 }
 let sampleUrl;
 async function sample(){
   const c=cfg();if(!c.key){$('#adv').open=true;$('#key').focus();toast('برای شنیدن نمونه، اول کلید Gemini API را وارد کنید.');return}
   const b=$('#sample');b.disabled=true;b.textContent='در حال ساخت نمونه…';
-  try{const a=await getAudio(c,LANGINFO[LANG].sample);
+  try{const smp=c.duo?c.names[0]+': '+DUO_SAMPLE[LANG][0]+'\n'+c.names[1]+': '+DUO_SAMPLE[LANG][1]:LANGINFO[LANG].sample;const a=await getAudio(c,smp);
     stopPlay();if(sampleUrl)URL.revokeObjectURL(sampleUrl);sampleUrl=URL.createObjectURL(a.blob);cur=-1;mark();audio.src=sampleUrl;audio.playbackRate=rate;await audio.play()}
   catch(e){toast(e.message,8000)}
   b.disabled=false;b.textContent='🔊 شنیدن نمونهٔ این صدا';
@@ -866,6 +924,15 @@ function init(){
   $('#conc').value=LS.get('conc','1');$('#rate').value=String(rate);if(!$('#rate').value){$('#rate').value='1';rate=1}
   seg('#lang',LANG,v=>{if(v!==LANG&&chunks.length){stopAll();chunks=[];renderList()}LANG=v;LS.set('lang',v);applyLang()});
   seg('#gender',LS.get('gender','f'),fillVoices);
+  const allV=[...VOICES.f.map(([v,d])=>[v,'زن، '+d]),...VOICES.m.map(([v,d])=>[v,'مرد، '+d])];
+  for(const [id,def] of [['#voiceA','Charon'],['#voiceB','Sulafat']]){const sel=$(id);allV.forEach(([v,d])=>{const o=document.createElement('option');o.value=v;o.textContent=v+' — '+d;sel.appendChild(o)});
+    sel.value=LS.get(id.slice(1),def);sel.onchange=e=>{LS.set(id.slice(1),e.target.value);onText()}}
+  $('#nameA').value=LS.get('nameA','مجری');$('#nameB').value=LS.get('nameB','کارشناس');
+  const duoHint=()=>{const [A,B]=duoNames();$('#duohint').textContent='در متن، هر خط را با نام گوینده و دونقطه شروع کنید. نمونه:\n'+A+': سلام، به پادکست خوش آمدید.\n'+B+': سلام، ممنونم.\nخطی که نام ندارد، دنبالهٔ سخن گویندهٔ قبلی است.'};
+  for(const id of ['#nameA','#nameB'])$(id).oninput=e=>{LS.set(id.slice(1),e.target.value);duoHint();onText()};
+  duoHint();$('#duohint').style.whiteSpace='pre-line';
+  seg('#mode',MODE,v=>{if(v!==MODE&&chunks.length){stopAll();chunks=[];renderList()}MODE=v;LS.set('mode',v);
+    $('#duo').classList.toggle('hide',v!=='duo');$('#solo').classList.toggle('hide',v==='duo');$('#custom').classList.toggle('hide',v==='duo'||$('#style').value!=='custom');onText()});
   seg('#engine',engine,v=>{if(v!==engine){stopAll();chunks=[];renderList()}engine=v;LS.set('engine',v);
     $('#gem').classList.toggle('hide',v!=='gemini');$('#brw').classList.toggle('hide',v!=='browser');
     $('#aplab').classList.toggle('hide',v!=='gemini');$('#dlrow').classList.toggle('hide',v!=='gemini');$('#seek').classList.toggle('hide',v!=='gemini');
