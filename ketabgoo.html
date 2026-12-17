@@ -123,7 +123,8 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
     <details id="adv">
       <summary>کلید API و تنظیمات</summary>
       <div class="grid" style="margin-top:10px">
-        <div><label for="key">کلید Gemini API</label><input type="password" id="key" dir="ltr" autocomplete="off" placeholder="AIza…"></div>
+        <div><label for="key">کلید Gemini API (اول از این استفاده می‌شود)</label><input type="password" id="key" dir="ltr" autocomplete="off" placeholder="AIza…"></div>
+        <div><label for="key2">کلید پشتیبان (پولی؛ اختیاری)</label><input type="password" id="key2" dir="ltr" autocomplete="off" placeholder="AIza…"><small style="display:block;opacity:.75;font-size:12px;line-height:1.6;margin-top:4px">اگر سهمیهٔ روزانهٔ کلید اول تمام شود، ادامهٔ کار خودکار با این کلید انجام می‌شود.</small></div>
         <div><label for="model">مدل</label><select id="model">
           <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (بهترین کیفیت)</option>
           <option value="gemini-3.8-flash-lite-tts">gemini-3.8-flash-lite-tts (ارزان‌تر)</option>
@@ -685,8 +686,8 @@ function applyLang(){
   if(window.speechSynthesis)loadBrowserVoices();onText();
 }
 
-const cfg=()=>MODE==='duo'?{key:$('#key').value.trim(),model:$('#model').value,duo:true,names:duoNames(),voices:[$('#voiceA').value,$('#voiceB').value],style:DUO_STYLE[LANG]}:
- ({key:$('#key').value.trim(),model:$('#model').value,voice:$('#voice').value,
+const cfg=()=>MODE==='duo'?{key:$('#key').value.trim(),key2:$('#key2').value.trim(),model:$('#model').value,duo:true,names:duoNames(),voices:[$('#voiceA').value,$('#voiceB').value],style:DUO_STYLE[LANG]}:
+ ({key:$('#key').value.trim(),key2:$('#key2').value.trim(),model:$('#model').value,voice:$('#voice').value,
   style:$('#style').value==='custom'?$('#custom').value.trim():STYLES[$('#style').value]});
 const schemaOf={};
 function reqBody(schema,c,text){
@@ -722,7 +723,11 @@ async function callGemini(c,text,signal){
       if(empty++<2){await sleep(1500,signal);continue}
       throw new Error('مدل برای این بخش صدایی برنگرداند');
     }
-    let msg='';try{msg=(await r.json()).error.message||''}catch(e){}
+    let raw='',msg='';try{raw=await r.text();msg=(JSON.parse(raw).error||{}).message||''}catch(e){}
+    if(r.status===429&&c.key2&&c.key!==c.key2&&(/PerDay|per day|daily/i.test(raw)||tries>=2)){
+      c.key=c.key2;tries=0;
+      $('#pstat').textContent='سهمیهٔ روزانهٔ کلید اول تمام شد؛ ادامه با کلید پشتیبان (پولی)…';
+      toast('سهمیهٔ رایگان امروز تمام شد؛ بقیه با کلید پشتیبان ساخته می‌شود.',7000);continue}
     if(r.status===400&&/API key/i.test(msg))throw fatal('کلید API نامعتبر است.');
     if(r.status===400&&!swapped){swapped=true;schema=schema==='new'?'old':'new';continue}
     if((r.status===429||r.status>=500)&&tries<5){$('#pstat').textContent='سرور شلوغ است یا به سقف مصرف رسیده‌اید؛ کمی صبر می‌کنم و دوباره می‌فرستم…';await sleep([5,12,25,45,60][tries++]*1000,signal);continue}
@@ -924,7 +929,7 @@ async function sample(){
 function autoLang(){const g=guessLang($('#text').value);if(g&&g!==LANG){const b=$('#lang').querySelector('[data-v="'+g+'"]');if(b){b.click();toast('زبان متن «'+LANGINFO[g].name+'» تشخیص داده شد. اگر درست نیست، زبان را خودتان انتخاب کنید.',6000)}}}
 function init(){
   $('#text').value=LS.get('text','');onText();
-  $('#key').value=LS.get('key','');$('#model').value=LS.get('model','gemini-3.8-flash-tts');if(!$('#model').value)$('#model').selectedIndex=0;
+  $('#key').value=LS.get('key','');$('#key2').value=LS.get('key2','');$('#model').value=LS.get('model','gemini-3.8-flash-tts');if(!$('#model').value)$('#model').selectedIndex=0;
   $('#style').value=LS.get('style','book');$('#custom').value=LS.get('custom','');$('#custom').classList.toggle('hide',$('#style').value!=='custom');
   $('#conc').value=LS.get('conc','1');$('#rate').value=String(rate);if(!$('#rate').value){$('#rate').value='1';rate=1}
   seg('#lang',LANG,v=>{if(v!==LANG&&chunks.length){stopAll();chunks=[];renderList()}LANG=v;LS.set('lang',v);applyLang()});
@@ -951,7 +956,7 @@ function init(){
   $('#voice').onchange=e=>LS.set('voice.'+LS.get('gender','f'),e.target.value);
   $('#style').onchange=e=>{LS.set('style',e.target.value);$('#custom').classList.toggle('hide',e.target.value!=='custom')};
   $('#custom').onchange=e=>LS.set('custom',e.target.value);
-  $('#key').onchange=e=>LS.set('key',e.target.value.trim());
+  $('#key').onchange=e=>LS.set('key',e.target.value.trim());$('#key2').onchange=e=>LS.set('key2',e.target.value.trim());
   $('#model').onchange=e=>LS.set('model',e.target.value);
   $('#conc').onchange=e=>LS.set('conc',e.target.value);
   $('#rate').onchange=e=>{rate=+e.target.value;LS.set('rate',e.target.value);audio.playbackRate=rate};
