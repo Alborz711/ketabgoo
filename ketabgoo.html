@@ -104,6 +104,10 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
         <div><label for="nameB">نام گویندهٔ دوم (همان نامی که در متن آمده)</label><input type="text" id="nameB" placeholder="مثلاً کارشناس"></div>
         <div><label for="voiceB">صدای گویندهٔ دوم</label><select id="voiceB"></select></div>
       </div>
+      <div style="margin-top:10px"><label for="duostyle">حال‌وهوای گفت‌وگو</label><select id="duostyle">
+          <option value="interview">پرسش و پاسخ — مجری و کارشناس</option>
+          <option value="chat">گپ دوستانه — دو نفر هم‌سخن</option>
+          <option value="debate">بحث و تبادل نظر — پرشورتر، گاهی مخالف</option></select></div>
       <p class="hint" id="duohint"></p>
     </div>
     <div class="grid" id="solo">
@@ -517,6 +521,11 @@ let MODE=LS.get('mode','solo');
 const DUO_STYLE={fa:'Natural, relaxed two-person podcast conversation in fluent Iranian Persian with a standard Tehran accent.',
  sv:'Natural, relaxed two-person podcast conversation in fluent standard Swedish (rikssvenska).',
  en:'Natural, relaxed two-person podcast conversation in fluent American English.'};
+/* حال‌وهوای گفت‌وگو؛ «interview» همان رفتار قبلی است و چیزی به آن اضافه نمی‌شود. */
+const DUO_MOOD={interview:'',
+ chat:' This is not an interview: two equal friends are chatting and exploring the topic together. Both speak casually and warmly, react to each other naturally (agreeing, laughing lightly, wondering aloud), with lively everyday intonation and natural pace changes.',
+ debate:' This is not an interview: two equal people are discussing and debating the topic. Both are engaged and animated, sometimes politely disagreeing, emphasising their points with conviction, then softening when they find common ground. Keep it friendly and respectful, with lively, expressive intonation.'};
+const duoStyle=()=>DUO_STYLE[LANG]+(DUO_MOOD[$('#duostyle').value]||'');
 const DUO_SAMPLE={fa:['سلام. به پادکست انجمن خوش آمدید.','سلام. ممنون که دعوتم کردید؛ خوشحالم که این‌جا هستم.'],
  sv:['Hej och välkommen till föreningens podcast.','Tack för att jag fick komma, det är roligt att vara här.'],
  en:['Hello and welcome to the podcast.','Thanks for having me, it is great to be here.']};
@@ -686,7 +695,7 @@ function applyLang(){
   if(window.speechSynthesis)loadBrowserVoices();onText();
 }
 
-const cfg=()=>MODE==='duo'?{key:$('#key').value.trim(),key2:$('#key2').value.trim(),model:$('#model').value,duo:true,names:duoNames(),voices:[$('#voiceA').value,$('#voiceB').value],style:DUO_STYLE[LANG]}:
+const cfg=()=>MODE==='duo'?{key:$('#key').value.trim(),key2:$('#key2').value.trim(),model:$('#model').value,duo:true,names:duoNames(),voices:[$('#voiceA').value,$('#voiceB').value],style:duoStyle()}:
  ({key:$('#key').value.trim(),key2:$('#key2').value.trim(),model:$('#model').value,voice:$('#voice').value,
   style:$('#style').value==='custom'?$('#custom').value.trim():STYLES[$('#style').value]});
 const schemaOf={};
@@ -963,6 +972,8 @@ function init(){
   $('#file').onchange=e=>{const f=e.target.files[0];if(f)readFile(f);e.target.value=''};
   $('#clear').onclick=()=>{$('#text').value='';$('#fstat').textContent='';onText()};
   $('#voice').onchange=e=>LS.set('voice.'+LS.get('gender','f'),e.target.value);
+  $('#duostyle').value=LS.get('duostyle','interview');if(!$('#duostyle').value)$('#duostyle').value='interview';
+  $('#duostyle').onchange=e=>LS.set('duostyle',e.target.value);
   $('#style').onchange=e=>{LS.set('style',e.target.value);$('#custom').classList.toggle('hide',e.target.value!=='custom')};
   $('#custom').onchange=e=>LS.set('custom',e.target.value);
   $('#key').onchange=e=>LS.set('key',e.target.value.trim());
