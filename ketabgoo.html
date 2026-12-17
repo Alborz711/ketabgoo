@@ -690,7 +690,13 @@ const cfg=()=>MODE==='duo'?{key:$('#key').value.trim(),key2:$('#key2').value.tri
  ({key:$('#key').value.trim(),key2:$('#key2').value.trim(),model:$('#model').value,voice:$('#voice').value,
   style:$('#style').value==='custom'?$('#custom').value.trim():STYLES[$('#style').value]});
 const schemaOf={};
+const SV_HINT='The text is Persian, but it contains some words in Latin letters. Pronounce Swedish words, Swedish names, places and organisations (for example Livsmedelsverket, Råd & Rön, Försäkringskassan, Sundbyberg) with correct native Swedish pronunciation (rikssvenska, Stockholm accent, correct å/ä/ö, sj- and tj- sounds and pitch accent), never with English or Persian-style pronunciation. Pronounce English words in English. Then continue naturally in Persian.';
+function styleFor(c,text){
+  if(LANG!=='fa'||!/[A-Za-zÅÄÖåäö]{2,}/.test(text))return c.style;
+  return (c.style?c.style+' ':'')+SV_HINT;
+}
 function reqBody(schema,c,text){
+  c={...c,style:styleFor(c,text)};
   if(c.duo){
     const ids=['Speaker1','Speaker2'];const turns=[];const [A,B]=c.names;
     for(const l of text.split('\n')){const i=l.indexOf(': ');if(i<0)continue;const n=l.slice(0,i),sp=n===B?1:0,t=l.slice(i+2);const L=turns[turns.length-1];if(L&&L.sp===sp)L.t+=' '+t;else turns.push({sp,t})}
@@ -771,7 +777,7 @@ async function cachePut(k,v){const d=await db();if(!d)return;try{d.transaction('
 async function cacheClear(){const d=await db();if(d)try{d.transaction('a','readwrite').objectStore('a').clear()}catch(e){}}
 
 async function getAudio(c,text,signal){
-  const k=hash([c.model,c.duo?c.voices.join('|')+'|'+c.names.join('|'):c.voice,c.style,text].join('\u0001'));
+  const k=hash([c.model,c.duo?c.voices.join("|")+"|"+c.names.join("|"):c.voice,styleFor(c,text),text].join('\u0001'));
   const hit=await cacheGet(k);if(hit&&hit.blob)return hit;
   const {pcm,rate}=decodeAudio(await callGemini(c,text,signal));
   if(pcm.length<rate/4)throw new Error('صدای برگشتی خالی بود');
