@@ -60,6 +60,16 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
 #list li .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #list li .s{font-size:12px;white-space:nowrap}
 .s.idle{color:var(--mute)} .s.working{color:var(--warm)} .s.ready{color:var(--ok)} .s.error{color:var(--bad)}
+#list li .fixb{min-height:36px;padding:3px 12px;font-size:13px;white-space:nowrap;color:var(--acc)}
+#fix{width:min(680px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card);color:var(--ink);padding:16px}
+#fix::backdrop{background:#000a}
+#fxstat{position:sticky;top:-16px;background:var(--card);padding:8px 0;margin:0;font-size:14px;z-index:1}
+#fxlist{display:grid;gap:6px}
+#fxlist>button{text-align:start;font-size:15px;line-height:1.8}
+#fxlist>button[aria-pressed=true]{border-color:var(--acc);background:var(--acc-soft)}
+#fxedit{border:2px solid var(--acc);border-radius:12px;padding:12px}
+#fxedit textarea{min-height:90px}
+#fxedit .row{margin-top:10px}
 #toast{position:fixed;bottom:18px;inset-inline:16px;margin:auto;max-width:560px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:9}
 #toast.on{opacity:1}
 .hide{display:none!important}
@@ -173,9 +183,26 @@ summary{cursor:pointer;font-size:14px;color:var(--acc);font-weight:500}
   <div class="row" style="margin-top:14px" id="dlrow">
     <input type="text" id="title" placeholder="نام فایل (مثلاً نام کتاب)" style="flex:1;min-width:180px">
     <button class="pri" id="dl" disabled>⬇ دانلود MP3</button>
+    <button id="mp3in">اصلاح یک MP3 آماده</button>
+    <input type="file" id="mp3f" class="hide" accept=".mp3,audio/mpeg">
   </div>
+  <p class="hint">برای درست کردن یک واژه، کنار همان بخش «اصلاح جمله» را بزنید؛ تنها همان جمله از نو ساخته می‌شود. اگر صدا را پیش‌تر دانلود کرده‌اید و اینجا نیست، متنش را در کادر متن بگذارید و «اصلاح یک MP3 آماده» را بزنید.</p>
 </section>
 </main>
+<dialog id="fix" aria-labelledby="fxh">
+  <div class="row" style="justify-content:space-between"><h2 id="fxh" style="margin:0">اصلاح جمله</h2><button id="fxx">بستن</button></div>
+  <p id="fxstat" role="status"></p>
+  <div id="fxlist"></div>
+  <div id="fxedit" class="hide">
+    <label for="fxt">متن درست جمله (اگر تلفظ اشتباه بود، روی همان واژه اعراب بگذارید)</label>
+    <textarea id="fxt"></textarea>
+    <div class="row"><button id="fxold">پخش صدای کنونی</button><button class="pri" id="fxmake">ساخت همین جمله</button><button id="fxhear" class="hide">پخش جملهٔ تازه</button><button class="pri hide" id="fxuse">جایگزین شود</button></div>
+    <details><summary>صدای کنونی از جای درست آغاز یا تمام نمی‌شود؟</summary>
+      <div class="row"><span>آغاز:</span><button id="fxl0">زودتر</button><button id="fxl1">دیرتر</button></div>
+      <div class="row"><span>پایان:</span><button id="fxr0">زودتر</button><button id="fxr1">دیرتر</button></div>
+    </details>
+  </div>
+</dialog>
 <div id="toast" role="status"></div>
 
 <script>/* lamejs 1.2.1 (LGPL) */
@@ -785,11 +812,12 @@ function hash(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const
 let dbp=null;
 function db(){return dbp||(dbp=new Promise(res=>{try{const r=indexedDB.open('ketabgoo',1);r.onupgradeneeded=()=>r.result.createObjectStore('a');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}))}
 async function cacheGet(k){const d=await db();if(!d)return null;return new Promise(res=>{try{const r=d.transaction('a').objectStore('a').get(k);r.onsuccess=()=>res(r.result||null);r.onerror=()=>res(null)}catch(e){res(null)}})}
-async function cachePut(k,v){const d=await db();if(!d)return;try{d.transaction('a','readwrite').objectStore('a').put(v,k)}catch(e){}}
+async function cachePut(k,v){const d=await db();if(!d)return;return new Promise(res=>{try{const t=d.transaction('a','readwrite');t.objectStore('a').put(v,k);t.oncomplete=t.onerror=t.onabort=()=>res()}catch(e){res()}})}
 async function cacheClear(){const d=await db();if(d)try{d.transaction('a','readwrite').objectStore('a').clear()}catch(e){}}
 
+const keyOf=(c,text)=>hash([c.model,c.duo?c.voices.join("|")+"|"+c.names.join("|"):c.voice,styleFor(c,text),text].join('\u0001'));
 async function getAudio(c,text,signal){
-  const k=hash([c.model,c.duo?c.voices.join("|")+"|"+c.names.join("|"):c.voice,styleFor(c,text),text].join('\u0001'));
+  const k=keyOf(c,text);
   const hit=await cacheGet(k);if(hit&&hit.blob)return hit;
   const {pcm,rate}=decodeAudio(await callGemini(c,text,signal));
   if(pcm.length<rate/4)throw new Error('صدای برگشتی خالی بود');
@@ -800,9 +828,9 @@ async function getAudio(c,text,signal){
 /* ---------- صف ساخت ---------- */
 let chunks=[],runId=0,running=false,abortCtl=null,cur=-1,waiting=-1,engine=LS.get('engine','gemini');
 function setRunning(v){running=v;$('#go').disabled=v;$('#stop').disabled=!v&&engine==='gemini';$('#go').textContent=v?'در حال ساخت…':(chunks.some(c=>c.status==='ready')&&chunks.some(c=>c.status!=='ready')?'▶ ادامهٔ ساخت':'▶ ساخت صدا')}
-function buildChunks(){
+function buildChunks(list){
   for(const c of chunks)if(c.url)URL.revokeObjectURL(c.url);
-  chunks=makeChunks(normalize($('#text').value)).map(text=>({text,status:'idle'}));
+  chunks=(list||makeChunks(normalize($('#text').value))).map(text=>({text,status:'idle'}));
   cur=-1;waiting=-1;renderList();progress();
 }
 function nextIdle(){const s=Math.max(waiting,cur,0);for(let i=s;i<chunks.length;i++)if(chunks[i].status==='idle')return i;for(let i=0;i<s;i++)if(chunks[i].status==='idle')return i;return -1}
@@ -824,13 +852,14 @@ async function worker(id,c){
 }
 async function start(){
   const sig=chunks.map(c=>c.text).join('\n');
-  const fresh=makeChunks(normalize($('#text').value));
-  if(MODE==='duo'&&engine==='gemini'){const an=autoDuoNames(normalize($('#text').value));if(an){toast('نام گوینده‌ها از روی متن گذاشته شد: «'+an[0]+'» و «'+an[1]+'». صدای هر کدام را در بخش «گوینده» ببینید.',7000);$('#duohint')&&$('#nameA').dispatchEvent(new Event('input'))}const u=parseDuo(normalize($('#text').value)).unknown;if(u.length){toast('در حالت گفت‌وگو هر خط باید با نام یکی از دو گوینده و دونقطه شروع شود. این نام‌ها شناخته نشد: '+u.slice(0,4).join('، ')+'. نام‌ها را در بخش «گوینده» با متن یکی کنید.',10000);return}}
+  let fresh=makeChunks(normalize($('#text').value));
+  if(MODE==='duo'&&engine==='gemini'){const an=autoDuoNames(normalize($('#text').value));if(an){fresh=makeChunks(normalize($('#text').value));toast('نام گوینده‌ها از روی متن گذاشته شد: «'+an[0]+'» و «'+an[1]+'». صدای هر کدام را در بخش «گوینده» ببینید.',7000);$('#duohint')&&$('#nameA').dispatchEvent(new Event('input'))}const u=parseDuo(normalize($('#text').value)).unknown;if(u.length){toast('در حالت گفت‌وگو هر خط باید با نام یکی از دو گوینده و دونقطه شروع شود. این نام‌ها شناخته نشد: '+u.slice(0,4).join('، ')+'. نام‌ها را در بخش «گوینده» با متن یکی کنید.',10000);return}}
   if(!fresh.length){toast('اول متنی وارد کنید.');return}
   if(engine==='browser'){stopAll();buildChunks();speakChunk(0);return}
   const c=cfg();
   if(!c.key){$('#adv').open=true;$('#key').focus();toast('برای صدای Gemini یک کلید API لازم است؛ آن را در «کلید API و تنظیمات» وارد کنید.',8000);return}
-  if(fresh.join('\n')!==sig||chunks.cfgSig!==JSON.stringify(c)){stopPlay();buildChunks();chunks.cfgSig=JSON.stringify(c)}
+  {const l=await cacheGet(layKey(fresh));if(l&&l.layout)fresh=l.layout;if(running)return}
+  if(fresh.join('\n')!==sig||chunks.cfgSig!==JSON.stringify(c)){stopPlay();buildChunks(fresh);chunks.cfgSig=JSON.stringify(c);chunks.cfg={...c}}
   else chunks.forEach((x,i)=>{if(x.status==='error'){x.status='idle';paint(i)}});
   if(nextIdle()<0){toast('همهٔ بخش‌ها ساخته شده‌اند.');return}
   const id=++runId;abortCtl=new AbortController();setRunning(true);
@@ -849,10 +878,12 @@ function renderList(){
     const n=document.createElement('span');n.className='n';n.textContent=fa(i+1);
     const t=document.createElement('span');t.className='t';t.textContent=c.text.replace(/\n/g,' ').slice(0,110);
     const s=document.createElement('span');s.className='s';
-    li.append(n,t,s);li.onclick=()=>onRow(i);ol.appendChild(li);paint(i)});
+    const f=document.createElement('button');f.className='fixb hide';f.textContent='اصلاح جمله';f.onclick=e=>{e.stopPropagation();openFix(i)};
+    li.append(n,t,f,s);li.onclick=()=>onRow(i);ol.appendChild(li);paint(i)});
 }
 function paint(i){const li=$('#list').children[i];if(!li)return;const c=chunks[i];const s=li.lastChild;
-  s.className='s '+c.status;s.textContent=engine==='browser'?'':SLAB[c.status];s.title=c.err||'';li.classList.toggle('cur',i===cur)}
+  s.className='s '+c.status;s.textContent=engine==='browser'?'':SLAB[c.status];s.title=c.err||'';li.classList.toggle('cur',i===cur);
+  li.querySelector('.fixb').classList.toggle('hide',engine==='browser'||c.status!=='ready')}
 function mark(){[...$('#list').children].forEach((li,i)=>li.classList.toggle('cur',i===cur));
   const li=$('#list').children[cur];if(li)li.scrollIntoView({block:'nearest'});
   $('#now').textContent=cur>=0?'بخش '+fa(cur+1)+' از '+fa(chunks.length):'—'}
@@ -924,6 +955,151 @@ function download(){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
 
+/* ---------- اصلاح یک جمله ---------- */
+const FR=24000,FH=240; // نرخ نمونه و گام ۱۰ میلی‌ثانیه‌ای
+const bare=s=>s.replace(/\s+/g,'');
+const layKey=list=>'L'+hash(MODE+'\u0001'+bare(list.join('')));
+/* متن یک بخش را به جمله‌ها می‌شکند. در گفت‌وگو، sp شمارهٔ گوینده است. */
+function fixUnits(text,c){
+  const out=[];
+  text.split('\n').forEach((line,li)=>{
+    let sp=-1,pre='';
+    if(c.duo){const i=line.indexOf(': ');if(i>=0){sp=line.slice(0,i)===c.names[1]?1:0;pre=line.slice(0,i+2);line=line.slice(i+2)}}
+    const m=line.match(/.+?[.!?؟…]+[»"”)]*(?=\s|$)|.+$/g)||[];
+    m.map(s=>s.trim()).filter(Boolean).forEach((s,k)=>out.push({s,li,sp,pre:k?'':pre}));
+  });
+  out.forEach((u,i)=>u.br=!out[i+1]||out[i+1].li!==u.li);
+  return out;
+}
+function unitsText(us){let t='';us.forEach((u,i)=>{t+=(i?(us[i-1].li!==u.li?'\n':' '):'')+u.pre+u.s});return t}
+async function toPcm(blob){
+  const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;const x=new O(1,1,FR);const ab=await blob.arrayBuffer();
+  const b=await new Promise((res,rej)=>{const p=x.decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});
+  const f=b.getChannelData(0),o=new Int16Array(f.length);for(let i=0;i<f.length;i++)o[i]=Math.max(-1,Math.min(1,f[i]))*32767;return o;
+}
+/* مکث‌ها: بازه‌های کم‌صدای دست‌کم ۷۰ میلی‌ثانیه */
+function pausesOf(pcm){
+  const n=Math.floor(pcm.length/FH),e=new Float32Array(n);
+  for(let i=0;i<n;i++){let s=0;for(let j=i*FH;j<(i+1)*FH;j++)s+=pcm[j]*pcm[j];e[i]=Math.sqrt(s/FH)}
+  const so=Array.from(e).sort((a,b)=>a-b),hi=so[Math.floor(n*.9)]||1,lo=so[Math.floor(n*.03)]||0,th=Math.max(hi*.045,Math.min(lo*2.2,hi*.12));
+  const P=[],voiced=new Float32Array(n+1);let a=-1;
+  for(let i=0;i<=n;i++){const q=i<n&&e[i]<th;if(q&&a<0)a=i;if(!q&&a>=0){if(i-a>=7)P.push({a,b:i});a=-1}}
+  const quiet=new Uint8Array(n);P.forEach(p=>quiet.fill(1,p.a,p.b));
+  for(let i=0;i<n;i++)voiced[i+1]=voiced[i]+(quiet[i]?0:1);
+  return{P,voiced,n,e,th};
+}
+/* هر مرز جمله را به یکی از مکث‌ها می‌چسباند: طول هر جمله باید با متنش بخواند و مکث پایان جمله بلندتر است. */
+function alignUnits(us,A){
+  const {P,voiced,n}=A,N=us.length;
+  let s0=0,s1=n;const I=P.filter(p=>{if(p.a===0){s0=p.b;return false}if(p.b===n){s1=p.a;return false}return true});
+  const w=us.map(u=>u.s.replace(/[\u064b-\u0652\u200c\s.,،؛:«»!?؟…()"”-]/g,'').length+2),W=w.reduce((a,b)=>a+b,0),V=voiced[n];
+  const M=I.length;if(M<N-1)return null;
+  const ex=w.map(x=>x/W*V),vs=I.map(p=>voiced[p.a]);
+  const cost=(k,d)=>{const z=(d-ex[k])/(.13*ex[k]+14);return z*z};
+  const gain=(j,k)=>{const L=I[j].b-I[j].a;return Math.min(5,Math.max(0,(L-12)/(us[k].br?16:12)))};
+  let D=vs.map((v,j)=>cost(0,v)-gain(j,0));const B=[];
+  if(N===1)return{I,cut:[],s0,s1};
+  for(let k=1;k<N-1;k++){const E=new Array(M).fill(Infinity),b=new Array(M).fill(-1);
+    for(let j=k;j<M;j++){for(let i=k-1;i<j;i++){const x=D[i]+cost(k,vs[j]-vs[i]);if(x<E[j]){E[j]=x;b[j]=i}}E[j]-=gain(j,k)}
+    B.push(b);D=E}
+  let best=-1,bv=Infinity;for(let j=N-2;j<M;j++){const x=D[j]+cost(N-1,V-vs[j]);if(x<bv){bv=x;best=j}}
+  if(best<0)return null;
+  const cut=[best];for(let k=B.length-1;k>=0;k--)cut.unshift(B[k][cut[0]]);
+  return{I,cut,s0,s1};
+}
+const level=(pcm,a,b)=>{const v=[];for(let i=a;i+FH<=b;i+=FH){let s=0;for(let j=i;j<i+FH;j++)s+=pcm[j]*pcm[j];v.push(Math.sqrt(s/FH))}v.sort((x,y)=>x-y);const t=v.slice(Math.floor(v.length*.5));return t.length?t.reduce((x,y)=>x+y,0)/t.length:0};
+function trimPcm(p){const A=pausesOf(p);let a=0,b=A.n;for(const q of A.P){if(q.a===0)a=q.b;if(q.b===A.n)b=q.a}return p.slice(Math.max(0,a-2)*FH,Math.min(A.n,b+5)*FH)}
+/* تکهٔ a تا b را با صدای تازه عوض می‌کند؛ مکث‌های دو سو دست نمی‌خورند. */
+function splicePcm(old,a,b,neu){
+  neu=trimPcm(neu);const ref=level(old,a,b)||level(old,0,old.length),now=level(neu,0,neu.length);
+  let pk=1;for(const x of neu)pk=Math.max(pk,Math.abs(x));
+  const g=Math.min(now?Math.max(.4,Math.min(2.5,ref/now)):1,32000/pk),F=192;
+  const out=new Int16Array(a+neu.length+old.length-b);out.set(old.subarray(0,a));out.set(old.subarray(b),a+neu.length);
+  for(let i=0;i<neu.length;i++)out[a+i]=neu[i]*g*Math.min(1,i/F,(neu.length-1-i)/F);
+  for(let i=0;i<F;i++){if(a-1-i>=0)out[a-1-i]*=i/F;const q=a+neu.length+i;if(q<out.length)out[q]*=i/F}
+  return{pcm:out,end:a+neu.length};
+}
+/* همان جمله را در کادر متن هم عوض می‌کند (جمله‌ها را به‌ترتیب دنبال می‌کند تا جملهٔ تکراری اشتباه نشود). */
+function patchText(ci,ui,neu){
+  let t=normalize($('#text').value),at=0;
+  for(let i=0;i<=ci;i++){const us=fixUnits(chunks[i].text,chunks.cfg);
+    for(let k=0;k<us.length;k++){const p=t.indexOf(us[k].s,at);if(p<0)return false;
+      if(i===ci&&k===ui){$('#text').value=t.slice(0,p)+neu+t.slice(p+us[k].s.length);onText();return true}
+      at=p+us[k].s.length}}
+  return false;
+}
+let FX=null;const fxA=new Audio();let fxU='';
+function fxPlay(pcm){if(fxU)URL.revokeObjectURL(fxU);fxU=URL.createObjectURL(encodeMp3(pcm,FR));fxA.src=fxU;fxA.play().catch(()=>{})}
+const fxSay=(m,bad)=>{$('#fxstat').textContent=m;$('#fxstat').style.color=bad?'var(--bad)':''};
+async function openFix(ci){
+  const c=chunks[ci];if(!c||c.status!=='ready')return;audio.pause();
+  const tok={};FX={tok,ci,c,us:fixUnits(c.text,chunks.cfg),ui:-1};
+  $('#fxlist').textContent='';$('#fxedit').classList.add('hide');$('#fxh').textContent='اصلاح جمله — بخش '+fa(ci+1);fxSay('در حال یافتن جای جمله‌ها…');$('#fix').showModal();
+  try{const pcm=await toPcm(c.blob);if(!FX||FX.tok!==tok)return;FX.pcm=pcm;FX.A=pausesOf(pcm);FX.al=alignUnits(FX.us,FX.A)}
+  catch(e){fxSay('صدای این بخش خوانده نشد: '+e.message,true);return}
+  if(!FX.al){fxSay('جای جمله‌ها در این صدا پیدا نشد. واژه را در کادر متن اصلاح کنید و دوباره «ساخت صدا» را بزنید.',true);return}
+  fxSay('روی جمله‌ای که باید درست شود بزنید.');
+  FX.us.forEach((u,i)=>{const b=document.createElement('button');b.textContent=(u.pre||'')+u.s;b.dir=LANGINFO[LANG].dir;b.onclick=()=>pickUnit(i);$('#fxlist').appendChild(b)});
+}
+function pickUnit(i){
+  if(FX.busy)return;FX.ui=i;FX.neu=null;const {I,cut}=FX.al;
+  FX.L=i?cut[i-1]:-1;FX.R=i<FX.us.length-1?cut[i]:I.length;
+  const list=$('#fxlist');[...list.children].forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+  list.children[i].after($('#fxedit'));$('#fxedit').classList.remove('hide');
+  $('#fxt').value=FX.us[i].s;$('#fxt').dir=LANGINFO[LANG].dir;fxReset();$('#fxedit').scrollIntoView({block:'center'});
+  fxSay('صدای کنونی همین جمله پخش می‌شود. اگر درست همین جمله را شنیدید، متن را اصلاح کنید و «ساخت همین جمله» را بزنید.');hearOld();
+}
+function fxReset(){FX.neu=null;$('#fxuse').classList.add('hide');$('#fxhear').classList.add('hide');$('#fxmake').textContent='ساخت همین جمله'}
+function fxRange(){const {I,s0,s1}=FX.al;return[(FX.L<0?s0:I[FX.L].b)*FH,(FX.R>=I.length?s1:I[FX.R].a)*FH]}
+function hearOld(){const[a,b]=fxRange();fxPlay(FX.pcm.slice(Math.max(0,a-720),b+1200))}
+function fxMove(e,d){if(FX.busy)return;const M=FX.al.I.length;
+  if(e==='L')FX.L=Math.max(-1,Math.min(FX.R-1,FX.L+d));else FX.R=Math.min(M,Math.max(FX.L+1,FX.R+d));fxReset();hearOld()}
+function fxHearNew(){const s=FX.neu;fxPlay(s.pcm.slice(Math.max(0,s.a-2.5*FR),s.end+2.5*FR))}
+async function fxMake(){
+  if(FX.busy)return;const f=FX,txt=normalize($('#fxt').value).replace(/\n+/g,' ');if(!txt){fxSay('متن جمله خالی است.',true);return}
+  const base=chunks.cfg||cfg(),k=cfg(),u=f.us[f.ui];
+  const c={model:base.model,style:base.style,voice:base.duo?base.voices[Math.max(0,u.sp)]:base.voice,key:k.key,key2:k.key2};
+  if(!c.key){fxSay('برای ساخت صدا کلید Gemini لازم است؛ آن را در «کلید API و تنظیمات» وارد کنید.',true);return}
+  f.busy=true;$('#fxmake').disabled=true;fxA.pause();fxSay('در حال ساخت همین یک جمله…');f.ab=new AbortController();
+  try{
+    const d=decodeAudio(await callGemini(c,txt,f.ab.signal));if(FX!==f)return;
+    let p=d.pcm;if(d.rate!==FR)p=await toPcm(encodeMp3(d.pcm,d.rate));
+    if(p.length<FR/5)throw new Error('صدای برگشتی خالی بود');
+    const[a,b]=fxRange(),s=splicePcm(f.pcm,a,b,p);f.neu={...s,a,txt};
+    $('#fxuse').classList.remove('hide');$('#fxhear').classList.remove('hide');$('#fxmake').textContent='یک بار دیگر بساز';
+    fxSay('جملهٔ تازه همراه چند ثانیه پیش و پس از آن پخش می‌شود. اگر پسندیدید، «جایگزین شود» را بزنید.');fxHearNew();
+  }catch(e){if(FX===f&&e.name!=='AbortError')fxSay(e.message,true)}
+  f.busy=false;$('#fxmake').disabled=false;progress();
+}
+async function fxUse(){
+  const f=FX,s=f.neu;if(!s)return;const c=f.c,old=f.us[f.ui].s;
+  if(s.txt!==old&&!patchText(f.ci,f.ui,s.txt)){fxSay('این جمله در کادر متن پیدا نشد؛ شاید متن را پس از ساخت صدا تغییر داده‌اید. متن را به حالت پیش برگردانید و دوباره بزنید.',true);return}
+  f.us[f.ui].s=s.txt;c.text=unitsText(f.us);
+  if(c.url)URL.revokeObjectURL(c.url);c.blob=encodeMp3(s.pcm,FR);c.dur=s.pcm.length/FR;c.url=URL.createObjectURL(c.blob);
+  if(cur===f.ci)audio.removeAttribute('src');
+  await cachePut(keyOf(chunks.cfg,c.text),{blob:c.blob,dur:c.dur});await saveLayout();
+  $('#fix').close();const li=$('#list').children[f.ci];if(li)li.children[1].textContent=c.text.replace(/\n/g,' ').slice(0,110);
+  progress();toast('جمله جایگزین شد. اکنون می‌توانید MP3 کامل را دوباره دانلود کنید.',7000);
+}
+/* مرز بخش‌ها را نگه می‌دارد تا کوتاه و بلند شدن یک جمله، بخش‌های دیگر را از نو نسازد. */
+const saveLayout=()=>cachePut(layKey(makeChunks(normalize($('#text').value))),{layout:chunks.map(c=>c.text)});
+/* فایل MP3 آماده + متن کادر = یک بخش قابل اصلاح */
+async function loadMp3(f){
+  const text=makeChunks(normalize($('#text').value)).join('\n');if(!text){toast('اول متن همین فایل را در کادر متن بگذارید.');return}
+  if(engine!=='gemini'){toast('این کار با گزینهٔ Gemini انجام می‌شود.');return}
+  try{const pcm=await toPcm(f);stopAll();const c=cfg();buildChunks([text]);chunks.cfg=c;chunks.cfgSig=JSON.stringify(c);
+    const x=chunks[0];x.blob=f;x.dur=pcm.length/FR;x.url=URL.createObjectURL(f);x.status='ready';
+    await cachePut(keyOf(c,text),{blob:f,dur:x.dur});await saveLayout();
+    if(!$('#title').value)$('#title').value=f.name.replace(/\.[^.]+$/,'');paint(0);progress();openFix(0)}
+  catch(e){toast('این فایل صوتی خوانده نشد.')}
+}
+function initFix(){
+  $('#fxt').oninput=()=>{if(FX&&FX.neu)fxReset()};$('#fxold').onclick=hearOld;$('#fxhear').onclick=fxHearNew;$('#fxmake').onclick=fxMake;$('#fxuse').onclick=fxUse;
+  $('#fxx').onclick=()=>$('#fix').close();$('#fix').onclose=()=>{fxA.pause();$('#fix').appendChild($('#fxedit'));if(FX&&FX.ab)FX.ab.abort();FX=null;$('#fxmake').disabled=false};
+  [['#fxl0','L',-1],['#fxl1','L',1],['#fxr0','R',-1],['#fxr1','R',1]].forEach(([q,e,d])=>$(q).onclick=()=>fxMove(e,d));
+  $('#mp3in').onclick=()=>$('#mp3f').click();$('#mp3f').onchange=e=>{const f=e.target.files[0];if(f)loadMp3(f);e.target.value=''};
+}
+
 /* ---------- رابط ---------- */
 function seg(id,val,on){const el=$(id);const set=v=>{[...el.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));on(v)};
   el.onclick=e=>{const b=e.target.closest('button');if(b)set(b.dataset.v)};set(val)}
@@ -990,6 +1166,7 @@ $('#key2').onchange=e=>LS.set('key2',e.target.value.trim());
   $('#prev').onclick=()=>play(Math.max(0,cur-1));$('#next').onclick=()=>play(Math.min(chunks.length-1,cur+1));
   $('#dl').onclick=download;$('#sample').onclick=sample;
   $('#wipe').onclick=async()=>{await cacheClear();toast('صداهای ذخیره‌شده پاک شد.')};
+  initFix();
 }
 init();
 </script>
